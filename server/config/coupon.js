@@ -39,12 +39,11 @@ export const getCouponDiscount = async (couponCode, normalizedItems, unitPriceOf
     if (coupon.minAmount != null && eligibleTotal < coupon.minAmount) {
         throw new Error(`This coupon needs at least ${coupon.minAmount} in eligible items`);
     }
-    if (coupon.maxAmount != null && eligibleTotal > coupon.maxAmount) {
-        throw new Error(`This coupon works only up to ${coupon.maxAmount} in eligible items`);
-    }
+    const discountedBase = coupon.maxAmount != null
+        ? Math.min(eligibleTotal, coupon.maxAmount)
+        : eligibleTotal;
 
-    // Percentage of the eligible total, rounded to whole cents
-    const discount = Math.round(eligibleTotal * coupon.discountPercentage) / 100;
+    const discount = Math.round(discountedBase * coupon.discountPercentage) / 100;
 
-    return { discount, coupon };
+    return { discount, coupon, eligibleTotal, discountedBase };
 };

@@ -19,7 +19,7 @@ const getStatus = (seller) => seller.status || 'active';
 
 const formatDate = (isoString) => {
     const date = new Date(isoString);
-    const options = { year: 'numeric', month: 'long', day: 'numeric' };
+    const options = { year: 'numeric', month: 'short', day: 'numeric' };
     return new Intl.DateTimeFormat('en-US', options).format(date);
 };
 
@@ -91,21 +91,24 @@ const getModalConfig = (type, seller) => {
     }
 };
 
-const BTN = 'px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors cursor-pointer';
+const BTN = 'px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors cursor-pointer whitespace-nowrap';
 const BTN_WARN = `${BTN} border-amber-200 text-amber-700 hover:bg-amber-50`;
 const BTN_OK = `${BTN} border-green-200 text-green-700 hover:bg-green-50`;
 const BTN_DANGER = `${BTN} border-red-200 text-red-600 hover:bg-red-50`;
+
+const TH = 'px-3 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider whitespace-nowrap';
+const TD = 'px-3 py-3 text-sm text-gray-600 whitespace-nowrap';
 
 const Avatar = ({ seller, onClick }) =>
     seller.avatar ? (
         <img
             onClick={onClick}
-            className='w-8 h-8 rounded-full object-cover'
+            className='w-8 h-8 shrink-0 rounded-full object-cover'
             src={seller.avatar}
             alt="Profile Pic"
         />
     ) : (
-        <div className='w-8 h-8 rounded-full bg-gray-200 flex items-center justify-center text-gray-500 font-semibold text-sm'>
+        <div className='w-8 h-8 shrink-0 rounded-full bg-gray-200 flex items-center justify-center text-gray-500 font-semibold text-sm'>
             {(seller.name || '?').charAt(0)}
         </div>
     );
@@ -173,8 +176,11 @@ const AdminSellers = () => {
         }
     };
 
-    const renderActions = (seller) => {
+    const renderActions = (seller, align = 'center') => {
         const status = getStatus(seller);
+        const justify = align === 'start' ? 'justify-start' : 'justify-center';
+        // Cards may wrap their buttons; table rows keep them on one line
+        const wrap = align === 'start' ? 'flex-wrap' : 'flex-nowrap';
 
         if (status === 'deleted') {
             return <span className="text-xs text-gray-400">No actions</span>;
@@ -182,7 +188,7 @@ const AdminSellers = () => {
 
         if (status === 'closed') {
             return (
-                <div className="flex items-center justify-center gap-2">
+                <div className={`flex ${wrap} items-center gap-2 ${justify}`}>
                     <button onClick={() => openModal('reopen', seller)} className={BTN_OK}>
                         Reopen
                     </button>
@@ -194,7 +200,7 @@ const AdminSellers = () => {
         }
 
         return (
-            <div className="flex items-center justify-center gap-2">
+            <div className={`flex ${wrap} items-center gap-2 ${justify}`}>
                 {status === 'suspended' ? (
                     <button onClick={() => openModal('reactivate', seller)} className={BTN_OK}>
                         Reactivate
@@ -215,7 +221,7 @@ const AdminSellers = () => {
         <div title={seller.statusReason || ''}>
             <StatusBadge status={getStatus(seller)} />
             {getStatus(seller) === 'closed' && seller.purgeAfter && (
-                <p className="text-xs text-gray-400 mt-1">Removable on {formatDate(seller.purgeAfter)}</p>
+                <p className="text-xs text-gray-400 mt-1 whitespace-nowrap">Removable on {formatDate(seller.purgeAfter)}</p>
             )}
         </div>
     );
@@ -227,17 +233,19 @@ const AdminSellers = () => {
     const config = modal.type ? getModalConfig(modal.type, modal.seller) : null;
 
     return (
-        <div className="relative p-4">
+        // min-w-0 + w-full lets this page shrink inside a flex/grid parent
+        // instead of pushing the whole page wider than the screen
+        <div className="relative w-full min-w-0 p-3 sm:p-4">
             {/* Header Section */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-6 gap-4">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between mb-6 gap-4">
                 <div>
-                    <h2 className="text-2xl font-bold text-gray-800">All Sellers</h2>
+                    <h2 className="text-xl sm:text-2xl font-bold text-gray-800">All Sellers</h2>
                     <p className="text-sm text-gray-500 mt-1">
                         Total Sellers: <span className="font-semibold text-gray-700">{allSellers.length}</span>
                     </p>
                     <button
                         onClick={() => navigate(-1)}
-                        className="flex items-center gap-2 mt-2 px-4 py-2.5 cursor-pointer bg-primary hover:bg-primary-dull text-white font-medium rounded-lg transition-all duration-200 shadow-md hover:shadow-lg transform hover:scale-105 active:scale-95"
+                        className="flex items-center gap-2 mt-2 px-4 py-2.5 cursor-pointer bg-primary hover:bg-primary-dull text-white font-medium rounded-lg transition-all duration-200 shadow-md hover:shadow-lg active:scale-95"
                     >
                         <FiArrowLeft size={18} />
                         <span>Go Back</span>
@@ -245,11 +253,11 @@ const AdminSellers = () => {
                 </div>
 
                 {/* Search + Status Filter */}
-                <div className="flex flex-col sm:flex-row gap-3">
+                <div className="flex flex-col sm:flex-row gap-3 w-full lg:w-auto">
                     <select
                         value={statusFilter}
                         onChange={(e) => setStatusFilter(e.target.value)}
-                        className="px-3 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent bg-white text-sm"
+                        className="w-full sm:w-auto px-3 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent bg-white text-sm"
                     >
                         <option value="all">All statuses</option>
                         <option value="active">Active</option>
@@ -258,14 +266,14 @@ const AdminSellers = () => {
                         <option value="deleted">Deleted</option>
                     </select>
 
-                    <div className="relative">
+                    <div className="relative w-full sm:flex-1 lg:flex-none">
                         <FiSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
                         <input
                             type="text"
                             placeholder="Search sellers..."
                             value={searchTerm}
                             onChange={(e) => setSearchTerm(e.target.value)}
-                            className="pl-10 pr-4 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent w-full sm:w-64"
+                            className="pl-10 pr-4 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent w-full lg:w-64"
                         />
                     </div>
                 </div>
@@ -280,32 +288,18 @@ const AdminSellers = () => {
 
             {!dataLoading && (
                 <>
-                    {/* Table - Desktop View */}
-                    <div className="hidden md:block overflow-x-auto bg-white rounded-lg border border-gray-200">
+                    {/* Table - Wide screens only (the admin sidebar takes space, so cards are used below xl) */}
+                    <div className="hidden xl:block overflow-x-auto bg-white rounded-lg border border-gray-200">
                         <table className="w-full">
                             <thead className="bg-gray-50 border-b border-gray-200">
                                 <tr>
-                                    <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">
-                                        Seller ID
-                                    </th>
-                                    <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">
-                                        Name
-                                    </th>
-                                    <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">
-                                        Email
-                                    </th>
-                                    <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">
-                                        Joined At
-                                    </th>
-                                    <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">
-                                        Status
-                                    </th>
-                                    <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">
-                                        Preview Shop
-                                    </th>
-                                    <th className="px-6 py-3 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider">
-                                        Actions
-                                    </th>
+                                    <th className={TH}>Seller ID</th>
+                                    <th className={TH}>Name</th>
+                                    <th className={TH}>Email</th>
+                                    <th className={TH}>Joined At</th>
+                                    <th className={TH}>Status</th>
+                                    <th className={TH}>Preview</th>
+                                    <th className={`${TH} text-center`}>Actions</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-gray-100">
@@ -314,30 +308,42 @@ const AdminSellers = () => {
                                         key={seller._id}
                                         className={`hover:bg-gray-50 transition-colors ${getStatus(seller) === 'deleted' ? 'opacity-60' : ''}`}
                                     >
-                                        <td title={seller._id} className="px-6 py-4 text-sm font-mono text-gray-600 truncate">
+                                        <td title={seller._id} className={`${TD} font-mono`}>
                                             {truncateId(seller._id)}
                                         </td>
-                                        <td className="px-6 py-4">
-                                            <div className="flex items-center gap-2">
+                                        <td className="px-3 py-3">
+                                            <div className="flex items-center gap-2 max-w-45">
                                                 <Avatar seller={seller} />
-                                                <span className="text-sm font-medium text-gray-800">{seller.name}</span>
+                                                <span title={seller.name} className="text-sm font-medium text-gray-800 truncate">
+                                                    {seller.name}
+                                                </span>
                                             </div>
                                         </td>
-                                        <td title={seller.email} className="truncate px-6 py-4 text-sm text-gray-600">
-                                            {getStatus(seller) === 'deleted' ? 'Removed' : seller.email}
+                                        <td className="px-3 py-3 text-sm text-gray-600">
+                                            <div title={seller.email} className="max-w-56 truncate">
+                                                {getStatus(seller) === 'deleted' ? 'Removed' : seller.email}
+                                            </div>
                                         </td>
-                                        <td className="px-6 py-4 text-sm text-gray-600">
+                                        <td className={TD}>
                                             {formatDate(seller.createdAt)}
                                         </td>
-                                        <td className="px-6 py-4">
+                                        <td className="px-3 py-3 whitespace-nowrap">
                                             {renderStatus(seller)}
                                         </td>
-                                        <td className="px-6 py-4 text-sm text-gray-600">
+                                        <td className="px-3 py-3 text-sm text-gray-600">
                                             {getStatus(seller) !== 'deleted' && (
-                                                <IoMdEye size={20} className='hover:text-primary cursor-pointer' onClick={() => navigate(`/shop/${seller._id}`)} />
+                                                <button
+                                                    type="button"
+                                                    title="Preview shop"
+                                                    aria-label="Preview shop"
+                                                    onClick={() => navigate(`/shop/${seller._id}`)}
+                                                    className="hover:text-primary cursor-pointer"
+                                                >
+                                                    <IoMdEye size={20} />
+                                                </button>
                                             )}
                                         </td>
-                                        <td className="px-6 py-4 text-center">
+                                        <td className="px-3 py-3 text-center whitespace-nowrap">
                                             {renderActions(seller)}
                                         </td>
                                     </tr>
@@ -346,41 +352,49 @@ const AdminSellers = () => {
                         </table>
                     </div>
 
-                    {/* Card View - Mobile & Tablet */}
-                    <div className="md:hidden space-y-4">
+                    {/* Card View - phones, tablets and small laptops (1 column, 2 from sm) */}
+                    <div className="xl:hidden grid grid-cols-1 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2 gap-4">
                         {filteredSellers.map((seller) => (
                             <div
                                 key={seller._id}
-                                className={`bg-white rounded-lg border border-gray-200 p-4 hover:shadow-md transition-shadow ${getStatus(seller) === 'deleted' ? 'opacity-60' : ''}`}
+                                className={`min-w-0 bg-white rounded-lg border border-gray-200 p-4 hover:shadow-md transition-shadow ${getStatus(seller) === 'deleted' ? 'opacity-60' : ''}`}
                             >
-                                <div className="flex items-start justify-between">
-                                    <div className="flex items-center gap-3">
-                                        <Avatar
-                                            seller={seller}
-                                            onClick={() => getStatus(seller) !== 'deleted' && navigate(`/shop/${seller._id}`)}
-                                        />
-                                        <div>
-                                            <h3 className="font-semibold text-gray-800">{seller.name}</h3>
-                                            <p className="text-xs text-gray-500 font-mono">{truncateId(seller._id)}</p>
+                                <div className="flex items-start justify-between gap-3">
+                                    <div className="flex items-center gap-3 min-w-0">
+                                        <Avatar seller={seller} />
+                                        <div className="min-w-0">
+                                            <h3 className="font-semibold text-gray-800 truncate">{seller.name}</h3>
+                                            <p className="text-xs text-gray-500 font-mono truncate">{truncateId(seller._id)}</p>
                                         </div>
                                     </div>
-                                    {renderStatus(seller)}
+                                    <div className="shrink-0 text-right">{renderStatus(seller)}</div>
                                 </div>
 
-                                <div className="mt-3 grid grid-cols-2 gap-2">
-                                    <div>
+                                <div className="mt-3 grid grid-cols-2 gap-3">
+                                    <div className="min-w-0">
                                         <p className="text-xs text-gray-500">Email</p>
-                                        <p className="text-sm text-gray-700 truncate">
+                                        <p title={seller.email} className="text-sm text-gray-700 truncate">
                                             {getStatus(seller) === 'deleted' ? 'Removed' : seller.email}
                                         </p>
                                     </div>
-                                    <div>
+                                    <div className="min-w-0">
                                         <p className="text-xs text-gray-500">Joined</p>
                                         <p className="text-sm text-gray-700">{formatDate(seller.createdAt)}</p>
                                     </div>
                                 </div>
 
-                                <div className="mt-4">{renderActions(seller)}</div>
+                                <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+                                    {renderActions(seller, 'start')}
+                                    {getStatus(seller) !== 'deleted' && (
+                                        <button
+                                            type="button"
+                                            onClick={() => navigate(`/shop/${seller._id}`)}
+                                            className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-500 hover:text-primary cursor-pointer"
+                                        >
+                                            <IoMdEye size={16} /> Preview shop
+                                        </button>
+                                    )}
+                                </div>
                             </div>
                         ))}
                     </div>

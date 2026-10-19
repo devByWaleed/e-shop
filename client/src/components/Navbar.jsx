@@ -113,7 +113,7 @@ const Navbar = () => {
                 <div className="flex items-center gap-3">
                     <Link to={adminAuthenticated ? "/admin-profile" : "/admin-login"}>
                         <button className="border border-gray-300 px-3 py-1 rounded-full text-xs cursor-pointer opacity-80">
-                            {adminAuthenticated ? "Admin Profile" : "Admin Dashboard"}
+                            {adminAuthenticated ? "Admin Profile" : "Admin Login"}
                         </button>
                     </Link>
 

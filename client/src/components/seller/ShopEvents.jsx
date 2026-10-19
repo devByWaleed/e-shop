@@ -32,17 +32,25 @@ const EventCard = ({ event, now }) => {
         event.originalPrice && event.discountPrice &&
         Number(event.originalPrice) > Number(event.discountPrice);
 
+    // The backend stores the description as a list of lines, so join them into one text
+    const description = Array.isArray(event.description)
+        ? event.description.join(" ")
+        : event.description;
+
+    // Same slug as the other pages: "Home Appliances" -> "home-appliances"
+    const categorySlug = String(event.category || "all").trim().toLowerCase().replace(/\s+/g, "-");
+
     const openEvent = () => {
-        navigate(`/events/${encodeURIComponent(event.category || "all")}/${event._id}`);
+        navigate(`/events/${categorySlug}/${event._id}`);
     };
 
     return (
         <div
             onClick={openEvent}
-            className="bg-white border border-gray-200 rounded-xl overflow-hidden shadow-sm hover:shadow-md transition-shadow duration-200 cursor-pointer flex flex-col"
+            className="min-w-0 bg-white border border-gray-200 rounded-xl overflow-hidden shadow-sm hover:shadow-md transition-shadow duration-200 cursor-pointer flex flex-col"
         >
             {/* Image + status badge */}
-            <div className="relative w-full h-44 bg-gray-100">
+            <div className="relative w-full h-40 sm:h-44 bg-gray-100">
                 {image && (
                     <img src={image} alt={event.name} className="w-full h-full object-cover" />
                 )}
@@ -55,11 +63,11 @@ const EventCard = ({ event, now }) => {
             </div>
 
             {/* Details */}
-            <div className="p-4 flex flex-col gap-2 grow">
-                <h3 className="font-semibold text-gray-900 text-[15px] line-clamp-1">{event.name}</h3>
+            <div className="p-3 sm:p-4 flex flex-col gap-2 grow min-w-0">
+                <h3 className="font-semibold text-gray-900 text-[15px] line-clamp-1 wrap-break-word">{event.name}</h3>
 
-                {event.description && (
-                    <p className="text-gray-500 text-sm line-clamp-2">{event.description}</p>
+                {description && (
+                    <p className="text-gray-500 text-sm line-clamp-2 wrap-break-word">{description}</p>
                 )}
 
                 {(start || end) && (
@@ -94,19 +102,19 @@ const ShopEvents = ({ events = [], loading = false, error = null }) => {
     });
 
     if (loading && events.length === 0) {
-        return <p className="text-gray-500 py-8 text-center">Loading events...</p>;
+        return <p className="text-gray-500 py-8 px-4 text-center">Loading events...</p>;
     }
 
     if (error && events.length === 0) {
-        return <p className="text-red-500 py-8 text-center">{error}</p>;
+        return <p className="text-red-500 py-8 px-4 text-center">{error}</p>;
     }
 
     if (runningEvents.length === 0) {
-        return <p className="text-gray-500 py-8 text-center">No running events for this shop right now.</p>;
+        return <p className="text-gray-500 py-8 px-4 text-center">No running events for this shop right now.</p>;
     }
 
     return (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6">
+        <div className="grid w-full min-w-0 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6">
             {runningEvents.map((event) => (
                 <EventCard key={event._id} event={event} now={now} />
             ))}

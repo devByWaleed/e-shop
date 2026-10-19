@@ -25,14 +25,15 @@ const SellerProtectedRoute = ({
 
     // FULL PROTECTION: Redirect unauthenticated users
     if (!sellerAuthenticated) {
-        // Save the attempted URL for redirect after login
-        return <Navigate to="/seller-profile" state={{ from: location }} replace />;
+        // Save the attempted URL for redirect after login.
+        // (Redirecting to /seller-profile here would loop: that page is protected by this same route.)
+        return <Navigate to="/seller-login" state={{ from: location }} replace />;
     }
 
     // Role-based access control
     if (requiredRole && seller?.role !== requiredRole) {
         toast.error("Sellers only")
-        return <Navigate to="/seller-profile" replace />;
+        return <Navigate to="/" replace />;
     }
 
     return children;

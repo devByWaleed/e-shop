@@ -26,7 +26,9 @@ const Checkout = () => {
     });
 
     const [coupon, setCoupon] = useState('');
+    // The applied coupon, as calculated by the SERVER: { name, discount }
     const [couponCodeData, setCouponCodeData] = useState(null);
+    const [couponLoading, setCouponLoading] = useState(false);
     const [countriesList, setCountriesList] = useState([]);
     const [citiesList, setCitiesList] = useState([]);
 
@@ -38,9 +40,9 @@ const Checkout = () => {
     // Updated Shipping Cost Logic
     const shipping = subtotal > 500 ? 0 : 50;
 
-    const discount = couponCodeData
-        ? (subtotal * (couponCodeData.discountPercentage / 100))
-        : 0;
+    // The discount always comes from the server (it knows the coupon's shop, selected product,
+    // minimum and maximum). The browser never calculates it, so it can never disagree with the order.
+    const discount = couponCodeData?.discount || 0;
 
     const total = subtotal + shipping - discount;
 
@@ -96,34 +98,101 @@ const Checkout = () => {
         }));
     };
 
+    // Asks the server to price the coupon for the current cart (same rules as placing the order)
+    const requestCoupon = async (code) => {
+        const items = (cart || []).map((item) => ({
+            product: item._id,
+            quantity: item.quantity,
+        }));
+
+        const { data } = await axios.post(
+            '/api/order/coupon-preview',
+            { items, couponCode: code },
+            { withCredentials: true }
+        );
+        return data;
+    };
+
+    const getErrorMessage = (error) =>
+        error.response?.status === 401
+            ? "Please log in again to use a coupon."
+            : error.response?.data?.message || error.message || "Could not check the coupon.";
+
     const handleApplyCoupon = async (e) => {
-        e.preventDefault();
-        if (!coupon.trim()) {
+        e?.preventDefault();
+
+        const code = coupon.trim();
+        if (!code) {
             toast.error("Please enter a coupon code!");
             return;
         }
+        if (!cart || cart.length === 0) {
+            toast.error("Your cart is empty.");
+            return;
+        }
+
+        setCouponLoading(true);
         try {
-            const { data } = await axios.get(`/api/coupon/get-coupon-value/${coupon.trim()}`);
+            const data = await requestCoupon(code);
+
             if (data.success && data.couponName) {
-                const couponData = data.couponName;
-                if (subtotal < couponData.minAmount) {
-                    toast.error(`Minimum order amount for this coupon is ${currency}${couponData.minAmount}`);
-                    setCouponCodeData(null);
-                    return;
-                }
-                setCouponCodeData(couponData);
-                toast.success(`Coupon "${couponData.name}" applied successfully! (${couponData.discountPercentage}% OFF)`);
+                setCouponCodeData({ name: data.couponName, discount: Number(data.discount) || 0 });
+                toast.success(`Coupon "${data.couponName}" applied! You save ${currency}${Number(data.discount).toFixed(2)}`);
             } else {
-                toast.error("Coupon code doesn't exist!");
+                // The server explains why, for example "This coupon has expired"
+                toast.error(data.message || "Coupon code doesn't exist!");
                 setCouponCodeData(null);
-                setCoupon("");
             }
         } catch (error) {
-            toast.error(error.response?.data?.message || "Invalid coupon code!");
+            toast.error(getErrorMessage(error));
             setCouponCodeData(null);
-            setCoupon("");
+        } finally {
+            setCouponLoading(false);
         }
     };
+
+    const handleRemoveCoupon = () => {
+        setCouponCodeData(null);
+        setCoupon('');
+    };
+
+    const handleCouponInputChange = (e) => {
+        const value = e.target.value;
+        setCoupon(value);
+        // Typing a different code means the applied coupon is no longer the one shown
+        if (couponCodeData && value.trim() !== couponCodeData.name) {
+            setCouponCodeData(null);
+        }
+    };
+
+    // If the cart changes while a coupon is applied, price it again
+    const cartKey = (cart || []).map((item) => `${item._id}:${item.quantity}`).join('|');
+
+    useEffect(() => {
+        if (!couponCodeData?.name) return;
+
+        let cancelled = false;
+        (async () => {
+            try {
+                const data = await requestCoupon(couponCodeData.name);
+                if (cancelled) return;
+
+                if (data.success) {
+                    setCouponCodeData({ name: data.couponName, discount: Number(data.discount) || 0 });
+                } else {
+                    toast.error(data.message || "The coupon no longer applies to your cart.");
+                    setCouponCodeData(null);
+                }
+            } catch (error) {
+                if (cancelled) return;
+                toast.error(getErrorMessage(error));
+                setCouponCodeData(null);
+            }
+        })();
+
+        return () => { cancelled = true; };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [cartKey]);
 
     const handleSubmit = (e) => {
         e.preventDefault();
@@ -233,8 +302,34 @@ const Checkout = () => {
                                 <span className="text-lg text-gray-900">{currency}{total.toFixed(2)}</span>
                             </div>
                             <div className="flex flex-col gap-2 mt-2">
-                                <input type="text" placeholder="Coupon code" value={coupon} onChange={(e) => setCoupon(e.target.value)} className="w-full border border-gray-200 rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:border-red-400 transition-colors" />
-                                <button type="button" onClick={handleApplyCoupon} className="w-full border border-red-200 hover:bg-red-50 text-[#ff3b57] font-medium text-sm py-2.5 rounded-lg transition-colors cursor-pointer">Apply code</button>
+                                <input
+                                    type="text"
+                                    placeholder="Coupon code"
+                                    value={coupon}
+                                    onChange={handleCouponInputChange}
+                                    onKeyDown={(e) => {
+                                        // Enter should apply the coupon, not submit the whole checkout form
+                                        if (e.key === 'Enter') handleApplyCoupon(e);
+                                    }}
+                                    className="w-full border border-gray-200 rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:border-red-400 transition-colors"
+                                />
+                                <button
+                                    type="button"
+                                    onClick={handleApplyCoupon}
+                                    disabled={couponLoading}
+                                    className="w-full border border-red-200 hover:bg-red-50 disabled:opacity-60 disabled:cursor-not-allowed text-[#ff3b57] font-medium text-sm py-2.5 rounded-lg transition-colors cursor-pointer"
+                                >
+                                    {couponLoading ? "Checking..." : "Apply code"}
+                                </button>
+
+                                {couponCodeData && (
+                                    <div className="flex items-center justify-between gap-2 text-xs bg-green-50 text-green-700 rounded-lg px-3 py-2">
+                                        <span className="truncate">Applied: <strong>{couponCodeData.name}</strong></span>
+                                        <button type="button" onClick={handleRemoveCoupon} className="shrink-0 underline cursor-pointer">
+                                            Remove
+                                        </button>
+                                    </div>
+                                )}
                             </div>
                         </div>
                         <button type="submit" className="w-full bg-[#ff3b57] hover:bg-[#e02e48] text-white font-semibold text-sm py-3 rounded-xl transition-colors shadow-sm cursor-pointer">

@@ -590,3 +590,27 @@ async function updateRefundStock(productId, qty) {
         { $inc: { stock: qty, soldOut: -qty } }
     );
 }
+
+
+
+// Preview coupon : POST /api/order/coupon-preview
+export const previewCoupon = async (req, res) => {
+    try {
+        const { items, couponCode } = req.body;
+        if (!Array.isArray(items) || items.length === 0) {
+            return res.json({ success: false, message: "Invalid data" });
+        }
+
+        const normalizedItems = await buildCart(items);
+        const { discount, coupon } = await getCouponDiscount(couponCode, normalizedItems, getProductUnitPrice);
+
+        return res.json({
+            success: true,
+            discount,
+            couponName: coupon?.name || "",
+            shopId: coupon ? String(coupon.shopId) : null,
+        });
+    } catch (error) {
+        return res.json({ success: false, message: error.message });
+    }
+};

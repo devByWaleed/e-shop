@@ -1,8 +1,5 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import toast from "react-hot-toast";
-import axios from "axios";
-import { useDispatch } from 'react-redux';
 import {
     RxDashboard
 } from 'react-icons/rx';
@@ -19,7 +16,6 @@ import { AiOutlineRotateLeft } from 'react-icons/ai';
 
 const DashboardSidebar = ({ active, setActive }) => {
     const navigate = useNavigate();
-    const dispatch = useDispatch();
 
 
     // Cleaned up icons to perfectly match your SellerProfile routing map (IDs 1-11)
@@ -44,15 +40,20 @@ const DashboardSidebar = ({ active, setActive }) => {
 
     return (
         /* Mobile: flex-row, horizontal scrolling slider
-           Desktop (md): flex-col static sidebar stack */
-        <div className="w-full bg-white shadow-sm rounded-xl p-3 md:p-4 md:pt-8 flex flex-row md:flex-col gap-2 overflow-x-auto md:overflow-x-visible no-scrollbar border border-gray-100">
+           Desktop (md): flex-col static sidebar stack.
+           min-w-0 + max-w-full stop the row from stretching the page sideways. */
+        <nav
+            aria-label="Seller menu"
+            className="w-full min-w-0 max-w-full bg-white shadow-sm rounded-xl p-2 sm:p-3 md:p-4 md:pt-8 flex flex-row md:flex-col gap-1 sm:gap-2 overflow-x-auto md:overflow-x-visible no-scrollbar border border-gray-100"
+        >
             {menuItems.map((item) => {
                 const isSelected = active === item.id;
                 return (
                     <button
                         key={item.id}
                         onClick={() => handleNavigation(item)}
-                        className={`flex items-center gap-3 px-4 py-3 text-sm font-medium rounded-xl whitespace-nowrap transition-all duration-200 cursor-pointer ${isSelected
+                        aria-current={isSelected ? "page" : undefined}
+                        className={`flex items-center gap-2 sm:gap-3 px-3 sm:px-4 py-3 text-sm font-medium rounded-xl whitespace-nowrap shrink-0 md:w-full transition-all duration-200 cursor-pointer ${isSelected
                             ? "bg-secondary/10 text-secondary md:bg-gray-50"
                             : "text-gray-500 hover:text-gray-900 hover:bg-gray-50/50"
                             }`}
@@ -64,7 +65,7 @@ const DashboardSidebar = ({ active, setActive }) => {
                     </button>
                 );
             })}
-        </div>
+        </nav>
     );
 };
 

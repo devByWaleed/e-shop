@@ -41,15 +41,22 @@ const AdminSidebar = ({ active, setActive }) => {
     };
 
     return (
-        <div className="w-full bg-white shadow-sm rounded-xl p-3 md:p-4 md:pt-8 flex flex-row md:flex-col gap-2 overflow-x-auto md:overflow-x-visible no-scrollbar border border-gray-100">
+        // Phones: one scrollable row of icons. md and up: a vertical list.
+        // min-w-0 + max-w-full stop the row from stretching the page sideways.
+        <nav
+            aria-label="Admin menu"
+            className="w-full min-w-0 max-w-full bg-white shadow-sm rounded-xl p-2 sm:p-3 md:p-4 md:pt-8 flex flex-row md:flex-col gap-1 sm:gap-2 overflow-x-auto md:overflow-x-visible no-scrollbar border border-gray-100"
+        >
             {menuItems.map((item) => {
                 const isSelected = active === item.id;
                 return (
                     <button
                         key={item.id}
                         title={item.label}
+                        aria-label={item.label}
+                        aria-current={isSelected ? "page" : undefined}
                         onClick={() => handleNavigation(item)}
-                        className={`flex items-center gap-3 px-4 py-3 text-sm font-medium rounded-xl whitespace-nowrap transition-all duration-200 cursor-pointer shrink-0
+                        className={`flex items-center justify-center md:justify-start gap-3 px-3 sm:px-4 py-3 text-sm font-medium rounded-xl whitespace-nowrap transition-all duration-200 cursor-pointer shrink-0 md:w-full
                             ${isSelected
                                 ? "bg-primary/10 text-primary md:bg-primary/10"
                                 : "text-gray-500 hover:text-gray-900 hover:bg-gray-50/50"
@@ -62,7 +69,7 @@ const AdminSidebar = ({ active, setActive }) => {
                     </button>
                 );
             })}
-        </div>
+        </nav>
     );
 };
 

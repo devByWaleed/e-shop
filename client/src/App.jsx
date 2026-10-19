@@ -85,14 +85,16 @@ const App = () => {
     dispatch(loadSeller())
   }, [dispatch])
 
-  // Restore the admin session only when entering an admin page
-  // and only if a previous admin login left a hint behind
+
+  // Restore the admin session on app start (any page) and when entering an admin page.
+  // The hint means normal visitors never trigger the verify-admin call.
   useEffect(() => {
-    if (needsAdminAuth && !adminAuthenticated && hasHint('admin')) {
+    if (!adminAuthenticated && hasHint('admin')) {
       dispatch(loadAdmin())
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dispatch, needsAdminAuth])
+
 
   // Don't show main content while loading user data on app start
   if (userLoading && !user && currentPath !== '/success') {

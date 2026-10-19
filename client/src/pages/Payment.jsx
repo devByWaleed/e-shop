@@ -22,6 +22,17 @@ const Payment = () => {
 
     if (!orderData) return <div className="text-center py-20">Loading Order Details...</div>;
 
+    // The server checks the coupon again when the order is placed (the cart or the coupon may have
+    // changed since checkout). When it refuses the coupon, send the buyer back to fix it.
+    const handleOrderError = (message, fallback) => {
+        const text = message || fallback;
+        toast.error(text);
+
+        if (orderData.couponCode && /coupon/i.test(text)) {
+            navigate("/checkout");
+        }
+    };
+
     const handlePaymentSubmit = async (e) => {
         e.preventDefault();
 
@@ -60,8 +71,8 @@ const Payment = () => {
                     // Redirect directly to Stripe's secure off-site form
                     window.location.replace(data.url);
                 } else {
-                    // Also shows coupon problems, for example "Invalid coupon code"
-                    toast.error(data.message || "Stripe Initialization Error.");
+                    // Also covers coupon problems, for example "Invalid coupon code"
+                    handleOrderError(data.message, "Stripe Initialization Error.");
                 }
             } else if (paymentMethod === 'COD') {
                 // Cash On Delivery Processing
@@ -71,15 +82,15 @@ const Payment = () => {
                     toast.success(data.message || "Order placed successfully!");
                     navigate("/success");
                 } else {
-                    // Also shows coupon problems, for example "This coupon has expired"
-                    toast.error(data.message || "Failed to place COD order.");
+                    // Also covers coupon problems, for example "This coupon has expired"
+                    handleOrderError(data.message, "Failed to place COD order.");
                 }
             }
         } catch (err) {
             if (err.response?.status === 401) {
                 toast.error("Please log in again to continue.");
             } else {
-                toast.error(err.response?.data?.message || "Something went wrong. Please try again.");
+                handleOrderError(err.response?.data?.message, "Something went wrong. Please try again.");
             }
         } finally {
             setLoading(false);
