@@ -46,7 +46,7 @@ graph TD
   StripeExternal["Stripe"]
   CloudinaryExternal["Cloudinary"]
   EmailService["SMTP / Nodemailer"]
-  Vercel["Vercel Hosting"]
+  AWS["AWS EC2 (Docker)"]
 
   %% Connections
   U --> FE
@@ -66,8 +66,8 @@ graph TD
   Payments --> StripeExternal
   Uploads --> CloudinaryExternal
   Emails --> EmailService
-  BE --> Vercel
-  FE --> Vercel
+  BE --> AWS
+  FE --> AWS
 
   %% Styles with brighter text
   classDef clients fill:#cce5ff,stroke:#333,stroke-width:1px,color:#003366,rx:8,ry:8;
@@ -82,7 +82,7 @@ graph TD
   class BE,Auth,Products,Shops,Orders,Events,Messaging,Payments,Uploads,Emails backend;
   class DB db;
   class StripeExternal,CloudinaryExternal,EmailService external;
-  class Vercel deploy;
+  class AWS deploy;
 ```
 
 ---
@@ -192,7 +192,118 @@ This platform provide 3 main User roles according to the marketplace.
 
 - **Dotenv**: Uses env environmetal variables to store private API keys and credentials.
 - Uses Express server with nodemon to automatically restart server after saving a file in local machine.
-- **Vercel** cloud platform to upload client-side UI and backend servers.
+- **Docker**: Every service (client, server, socket, Redis) is containerized so it runs the same locally and in production.
+- **Amazon ECR**: Stores the built Docker images, one repository per service.
+- **Amazon EC2**: Ubuntu instance in the Mumbai region (ap-south-1) that runs the containers.
+- **GitHub Actions**: CI/CD pipeline that builds, pushes and deploys the images.
+- **Vercel**: Used for the earlier serverless deployment of the project.
+
+## Deployment & CI/CD (AWS)
+
+Zenvio is containerized with Docker and deployed on AWS. A GitHub Actions pipeline builds the images, pushes them to Amazon ECR and deploys them to an EC2 instance automatically.
+
+### AWS Setup
+
+| Piece | What it does |
+|---|---|
+| **Amazon EC2** | Ubuntu instance (ap-south-1, Mumbai) that runs all containers. It has its own key pair and is kept separate from my other projects. |
+| **Amazon ECR** | 3 repositories (server, socket, client) that store the Docker images. |
+| **IAM** | A dedicated IAM user and policy for deployment, plus a separate IAM user for GitHub Actions. |
+| **Docker** | 4 containers: client (Vite), server (Express API), socket (Socket.io) and Redis. |
+| **GitHub Actions** | CI/CD pipeline triggered by a push to the repository. |
+
+### Runtime Architecture
+
+```mermaid
+flowchart TB
+    User["Buyer / Seller / Admin<br/>Browser"]
+
+    subgraph EC2["Amazon EC2 (Ubuntu, Docker)"]
+        subgraph Net["Docker network: zenvio-net"]
+            Client["client container<br/>Nginx + Vite build<br/>port 80"]
+            Server["server container<br/>Express API"]
+            Socket["socket container<br/>Socket.io"]
+            Redis["redis container"]
+        end
+    end
+
+    MongoDB["MongoDB"]
+    Stripe["Stripe"]
+    Cloudinary["Cloudinary"]
+
+    User -->|"HTTP port 80"| Client
+    Client -->|"/api"| Server
+    Client -. "/socket.io (WebSocket)" .-> Socket
+    Server --> MongoDB
+    Server --> Stripe
+    Server --> Cloudinary
+    Socket --> Cloudinary
+```
+
+### CI/CD Pipeline
+
+```mermaid
+flowchart LR
+    Push["git push to main<br/>or manual run"]
+
+    subgraph Checks["1. Checks"]
+        CheckS["check-server<br/>npm ci + syntax check"]
+        CheckK["check-socket<br/>npm ci + syntax check"]
+        CheckC["check-client<br/>npm ci + Vite build"]
+    end
+
+    subgraph Builds["2. Build and push"]
+        BuildS["build-server"]
+        BuildK["build-socket"]
+        BuildC["build-client"]
+    end
+
+    subgraph ECR["Amazon ECR (ap-south-1)"]
+        R1["zenvio-server"]
+        R2["zenvio-socket"]
+        R3["zenvio-client"]
+    end
+
+    Deploy["3. deploy<br/>SSH into EC2, pull images,<br/>replace containers"]
+    Verify["4. verify<br/>check site, API and<br/>socket handshake"]
+
+    Push --> CheckS & CheckK & CheckC
+    CheckS --> BuildS --> R1
+    CheckK --> BuildK --> R2
+    CheckC --> BuildC --> R3
+    R1 & R2 & R3 -.->|"pull latest"| Deploy
+    Deploy --> Verify
+```
+
+**How it works**
+
+1. A push to GitHub triggers the workflow.
+2. Three build jobs (server, socket, client) build their Docker images in parallel.
+3. Each image is pushed to its own ECR repository.
+4. The deploy job connects to the EC2 instance, pulls the latest images and restarts the containers.
+5. Credentials are stored as GitHub Actions secrets and never committed to the repository.
+
+### Screenshots
+
+**CI/CD pipeline run in GitHub Actions**
+
+![GitHub Actions pipeline](docs/images/ci-cd-pipeline.webp)
+
+**All containers running on the EC2 instance**
+
+![Docker containers running on EC2](docs/images/aws-docker-containers.webp)
+
+### Running the Full Stack Locally
+
+```bash
+docker compose up --build
+```
+
+### Deployment Note
+
+The AWS deployment runs on free tier resources and may be taken down after the free tier ends. The pipeline, Dockerfiles and screenshots above document the full setup, and the project can be redeployed from this repository at any time.
+
+---
 
 ## Challenges & Solutions
 
@@ -201,6 +312,8 @@ This platform provide 3 main User roles according to the marketplace.
 | Image Uploading | Use local folder firstly, then integrate Cloudinary to upload images to desired location. |
 | Redux State Reset | Call Actions inside React useEffect hook to load data in App.jsx and to necessary file to ensure data remains save. |
 | Send Data and Model Mismatch | Correctly write queries to store data that matches the database model. |
+| Running 4 services together (client, server, socket, Redis) | Containerize each service with Docker, test the full stack locally with Docker Compose, then push images to ECR and run them on EC2. |
+| Manual deployments | Create a GitHub Actions pipeline that builds, pushes and deploys on every push. |
 
 ## Database Design
 ```mermaid

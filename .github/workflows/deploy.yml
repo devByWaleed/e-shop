@@ -124,7 +124,7 @@ jobs:                                # every block in the graph is one job
         with:                        # settings
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}         # key of your GitHub IAM user (from GitHub Secrets)
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }} # secret of that IAM user (from GitHub Secrets)
-          aws-region: ${{ secrets.AWS_REGION }}                       # ap-south-1 (from GitHub Secrets)
+          aws-region: ${{ secrets.AWS_REGION }}                       # <region> (from GitHub Secrets)
 
       - name: Log in to Amazon ECR   # label for this step
         id: ecr-login                # a name so later steps can read this step's output
@@ -132,7 +132,7 @@ jobs:                                # every block in the graph is one job
 
       - name: Build and push server image   # label for this step
         env:                         # environment variables available to the script below
-          REGISTRY: ${{ steps.ecr-login.outputs.registry }}   # your ECR address, for example 592505728113.dkr.ecr.ap-south-1.amazonaws.com
+          REGISTRY: ${{ steps.ecr-login.outputs.registry }}   # your ECR address, for example <accountID>.dkr.ecr.<region>.amazonaws.com
         run: |                       # multi-line shell script
           # build the image from the server folder and give it the ECR name
           docker build -t $REGISTRY/zenvio-server:latest ./server
@@ -189,7 +189,7 @@ jobs:                                # every block in the graph is one job
       - name: Build and push client image   # label for this step
         env:                         # environment variables for the script
           REGISTRY: ${{ steps.ecr-login.outputs.registry }}   # your ECR address
-          VITE_BACKEND_URL: ${{ secrets.VITE_BACKEND_URL }}   # server address, for example http://ec2-3-6-174-107.ap-south-1.compute.amazonaws.com
+          VITE_BACKEND_URL: ${{ secrets.VITE_BACKEND_URL }}   # server address, for example http://<ec2-publicDNS>
           VITE_ENDPOINT: ${{ secrets.VITE_ENDPOINT }}         # socket address, the same address as above because Nginx forwards /socket.io/
         run: |                       # multi-line shell script
           # Vite writes these two values into the JavaScript while building, so they must be passed here
