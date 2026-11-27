@@ -1,0 +1,49 @@
+services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  server:
+    build:
+      context: ./server
+    restart: unless-stopped
+    env_file:
+      - ./server/.env.docker
+    ports:
+      - "4000:4000"
+
+  socket:
+    build:
+      context: ./socket
+    restart: unless-stopped
+    env_file:
+      - ./socket/.env.docker
+    ports:
+      - "4500:4500"
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  client:
+    build:
+      context: ./client
+      args:
+        VITE_BACKEND_URL: http://localhost:5173
+        VITE_ENDPOINT: http://localhost:5173
+    restart: unless-stopped
+    ports:
+      - "5173:80"
+    depends_on:
+      - server
+      - socket
+
+volumes:
+  redis-data:
