@@ -1,0 +1,278 @@
+# =====================================================================
+# Zenvio CI/CD pipeline
+#
+# The graph in the Actions tab has 4 columns and 8 blocks:
+#
+#   check-server  ->  build-server  \
+#   check-socket  ->  build-socket   >->  deploy  ->  verify
+#   check-client  ->  build-client  /
+#
+# 1. check-*  : install packages and make sure the code compiles
+# 2. build-*  : build the Docker image and push it to ECR
+# 3. deploy   : log in to EC2 over SSH, pull the images, replace containers
+# 4. verify   : open the live site and confirm it really answers
+#
+# If any block fails, every block after it is skipped, so a broken
+# change never reaches your live site.
+# =====================================================================
+
+name: Build, Push to ECR, and Deploy to EC2
+
+on:                                  # when should this pipeline start?
+  push:                              # when someone pushes code
+    branches: [main]                 # only pushes to the main branch (change to master if needed)
+  workflow_dispatch:                 # also adds a "Run workflow" button in the Actions tab
+
+permissions:                         # what this pipeline may do inside your GitHub repo
+  contents: read                     # read only: it can download code but cannot change it
+
+concurrency:                         # protects against two deployments running at once
+  group: deploy-zenvio               # runs with the same group name wait in line
+  cancel-in-progress: false          # never cancel a deployment that has already started
+
+jobs:                                # every block in the graph is one job
+
+  # ===================================================================
+  # COLUMN 1: CHECKS (these three run at the same time)
+  # ===================================================================
+
+  check-server:                      # job id, this is the label of the box in the graph
+    runs-on: ubuntu-latest           # GitHub gives this job a fresh Ubuntu machine
+    steps:                           # the things this job does, from top to bottom
+
+      - name: Checkout code          # label shown in the logs for this step
+        uses: actions/checkout@v4    # downloads your repository code onto the machine
+
+      - name: Set up Node.js         # label for this step
+        uses: actions/setup-node@v4  # installs Node.js on the machine
+        with:                        # settings for the action above
+          node-version: 20           # same Node version as your Dockerfiles (node:20-alpine)
+          cache: npm                 # reuse downloaded packages between runs (faster)
+          cache-dependency-path: server/package-lock.json   # the lock file that decides the cache
+
+      - name: Install server packages   # label for this step
+        working-directory: server    # run the command inside the server folder
+        run: npm ci                  # exact install from package-lock.json, fails if the lock file is out of date
+
+      - name: Check server JavaScript syntax   # label for this step
+        working-directory: server    # run inside the server folder
+        run: |                       # a multi-line shell script follows
+          # find every .js file (except node_modules) and make sure Node can parse it
+          find . -name "*.js" -not -path "./node_modules/*" -print0 | xargs -0 -n1 node --check
+
+  check-socket:                      # job id for the socket server check
+    runs-on: ubuntu-latest           # fresh Ubuntu machine
+    steps:                           # steps of this job
+
+      - name: Checkout code          # label for this step
+        uses: actions/checkout@v4    # download your code
+
+      - name: Set up Node.js         # label for this step
+        uses: actions/setup-node@v4  # install Node.js
+        with:                        # settings
+          node-version: 20           # same Node version as the socket Dockerfile
+          cache: npm                 # reuse downloaded packages
+          cache-dependency-path: socket/package-lock.json   # lock file used for the cache
+
+      - name: Install socket packages   # label for this step
+        working-directory: socket    # run inside the socket folder
+        run: npm ci                  # exact install from package-lock.json
+
+      - name: Check socket JavaScript syntax   # label for this step
+        working-directory: socket    # run inside the socket folder
+        run: |                       # multi-line shell script
+          # parse every .js file (except node_modules) to catch syntax errors
+          find . -name "*.js" -not -path "./node_modules/*" -print0 | xargs -0 -n1 node --check
+
+  check-client:                      # job id for the client (React and Vite) check
+    runs-on: ubuntu-latest           # fresh Ubuntu machine
+    steps:                           # steps of this job
+
+      - name: Checkout code          # label for this step
+        uses: actions/checkout@v4    # download your code
+
+      - name: Set up Node.js         # label for this step
+        uses: actions/setup-node@v4  # install Node.js
+        with:                        # settings
+          node-version: 20           # same Node version as the client Dockerfile
+          cache: npm                 # reuse downloaded packages
+          cache-dependency-path: client/package-lock.json   # lock file used for the cache
+
+      - name: Install client packages   # label for this step
+        working-directory: client    # run inside the client folder
+        run: npm ci                  # exact install from package-lock.json
+
+      - name: Compile the client (build check)   # label for this step
+        working-directory: client    # run inside the client folder
+        run: npm run build           # runs the Vite build, fails on import errors or typos before Docker even starts
+
+  # ===================================================================
+  # COLUMN 2: BUILD AND PUSH IMAGES (these three run at the same time)
+  # Each one waits only for its own check.
+  # ===================================================================
+
+  build-server:                      # job id for building the server image
+    runs-on: ubuntu-latest           # fresh Ubuntu machine with Docker already installed
+    needs: check-server              # wait until check-server succeeds (this draws the arrow in the graph)
+    steps:                           # steps of this job
+
+      - name: Checkout code          # label for this step
+        uses: actions/checkout@v4    # download your code (every job needs its own copy)
+
+      - name: Configure AWS credentials   # label for this step
+        uses: aws-actions/configure-aws-credentials@v4   # gives this machine access to your AWS account
+        with:                        # settings
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}         # key of your GitHub IAM user (from GitHub Secrets)
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }} # secret of that IAM user (from GitHub Secrets)
+          aws-region: ${{ secrets.AWS_REGION }}                       # ap-south-1 (from GitHub Secrets)
+
+      - name: Log in to Amazon ECR   # label for this step
+        id: ecr-login                # a name so later steps can read this step's output
+        uses: aws-actions/amazon-ecr-login@v2   # logs Docker in to your ECR registry
+
+      - name: Build and push server image   # label for this step
+        env:                         # environment variables available to the script below
+          REGISTRY: ${{ steps.ecr-login.outputs.registry }}   # your ECR address, for example 592505728113.dkr.ecr.ap-south-1.amazonaws.com
+        run: |                       # multi-line shell script
+          # build the image from the server folder and give it the ECR name
+          docker build -t $REGISTRY/zenvio-server:latest ./server
+          # upload the image to the zenvio-server repository in ECR
+          docker push $REGISTRY/zenvio-server:latest
+
+  build-socket:                      # job id for building the socket image
+    runs-on: ubuntu-latest           # fresh Ubuntu machine
+    needs: check-socket              # wait until check-socket succeeds
+    steps:                           # steps of this job
+
+      - name: Checkout code          # label for this step
+        uses: actions/checkout@v4    # download your code
+
+      - name: Configure AWS credentials   # label for this step
+        uses: aws-actions/configure-aws-credentials@v4   # AWS access for this machine
+        with:                        # settings
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}         # IAM user key from GitHub Secrets
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }} # IAM user secret from GitHub Secrets
+          aws-region: ${{ secrets.AWS_REGION }}                       # region from GitHub Secrets
+
+      - name: Log in to Amazon ECR   # label for this step
+        id: ecr-login                # name used to read the registry address later
+        uses: aws-actions/amazon-ecr-login@v2   # logs Docker in to ECR
+
+      - name: Build and push socket image   # label for this step
+        env:                         # environment variables for the script
+          REGISTRY: ${{ steps.ecr-login.outputs.registry }}   # your ECR address
+        run: |                       # multi-line shell script
+          # build the image from the socket folder and give it the ECR name
+          docker build -t $REGISTRY/zenvio-socket:latest ./socket
+          # upload the image to the zenvio-socket repository in ECR
+          docker push $REGISTRY/zenvio-socket:latest
+
+  build-client:                      # job id for building the client image
+    runs-on: ubuntu-latest           # fresh Ubuntu machine
+    needs: check-client              # wait until check-client succeeds
+    steps:                           # steps of this job
+
+      - name: Checkout code          # label for this step
+        uses: actions/checkout@v4    # download your code
+
+      - name: Configure AWS credentials   # label for this step
+        uses: aws-actions/configure-aws-credentials@v4   # AWS access for this machine
+        with:                        # settings
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}         # IAM user key from GitHub Secrets
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }} # IAM user secret from GitHub Secrets
+          aws-region: ${{ secrets.AWS_REGION }}                       # region from GitHub Secrets
+
+      - name: Log in to Amazon ECR   # label for this step
+        id: ecr-login                # name used to read the registry address later
+        uses: aws-actions/amazon-ecr-login@v2   # logs Docker in to ECR
+
+      - name: Build and push client image   # label for this step
+        env:                         # environment variables for the script
+          REGISTRY: ${{ steps.ecr-login.outputs.registry }}   # your ECR address
+          VITE_BACKEND_URL: ${{ secrets.VITE_BACKEND_URL }}   # server address, for example http://ec2-3-6-174-107.ap-south-1.compute.amazonaws.com
+          VITE_ENDPOINT: ${{ secrets.VITE_ENDPOINT }}         # socket address, the same address as above because Nginx forwards /socket.io/
+        run: |                       # multi-line shell script
+          # Vite writes these two values into the JavaScript while building, so they must be passed here
+          docker build \
+            --build-arg VITE_BACKEND_URL=$VITE_BACKEND_URL \
+            --build-arg VITE_ENDPOINT=$VITE_ENDPOINT \
+            -t $REGISTRY/zenvio-client:latest ./client
+          # upload the image to the zenvio-client repository in ECR
+          docker push $REGISTRY/zenvio-client:latest
+
+  # ===================================================================
+  # COLUMN 3: DEPLOY
+  # ===================================================================
+
+  deploy:                            # job id for the deployment block
+    runs-on: ubuntu-latest           # fresh Ubuntu machine (it only opens the SSH connection)
+    needs: [build-server, build-socket, build-client]   # wait for ALL three builds (draws the three arrows)
+    steps:                           # steps of this job
+
+      - name: Deploy to EC2          # label for this step
+        uses: appleboy/ssh-action@v1.0.3   # connects to your server over SSH and runs the script below there
+        with:                        # settings
+          host: ${{ secrets.EC2_HOST }}       # server address, from GitHub Secrets
+          username: ${{ secrets.EC2_USER }}   # login user, ubuntu
+          key: ${{ secrets.EC2_SSH_KEY }}     # the full contents of your .pem key file
+          script_stop: true          # stop and fail immediately if any command in the script fails
+          script: |                  # the commands that run ON THE EC2 SERVER
+            # settings for this run
+            REGION=${{ secrets.AWS_REGION }}
+            # ask AWS for your account number using the server's IAM role (no keys stored on the server)
+            ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+            # build the ECR address from the account number and region
+            REGISTRY=$ACCOUNT_ID.dkr.ecr.$REGION.amazonaws.com
+            # log Docker on the server in to ECR so it is allowed to pull images
+            aws ecr get-login-password --region $REGION | docker login --username AWS --password-stdin $REGISTRY
+            # download the three new images
+            docker pull $REGISTRY/zenvio-server:latest
+            docker pull $REGISTRY/zenvio-socket:latest
+            docker pull $REGISTRY/zenvio-client:latest
+            # remove the old containers (|| true means: do not fail if one does not exist yet), Redis is NOT removed
+            docker rm -f zenvio-server zenvio-socket zenvio-client || true
+            # start the server first, with the name "server" that Nginx looks for
+            docker run -d --name zenvio-server --network zenvio-net --network-alias server --restart unless-stopped --env-file server.env $REGISTRY/zenvio-server:latest
+            # start the socket server second, with the name "socket" that Nginx looks for
+            docker run -d --name zenvio-socket --network zenvio-net --network-alias socket --restart unless-stopped --env-file socket.env $REGISTRY/zenvio-socket:latest
+            # start the client last, because Nginx must find "server" and "socket" when it starts
+            docker run -d --name zenvio-client --network zenvio-net --network-alias client --restart unless-stopped -p 80:80 $REGISTRY/zenvio-client:latest
+            # delete old unused images so the server disk does not fill up
+            docker image prune -f
+            # give the containers a few seconds to start
+            sleep 5
+            # show the running containers in the pipeline log
+            docker ps
+
+  # ===================================================================
+  # COLUMN 4: VERIFY (checks the live site from the outside)
+  # ===================================================================
+
+  verify:                            # job id for the final check block
+    runs-on: ubuntu-latest           # fresh Ubuntu machine, outside your server, like a real visitor
+    needs: deploy                    # only starts after deploy succeeded
+    env:                             # environment variables for every step in this job
+      HOST: ${{ secrets.EC2_HOST }}  # your server address
+    steps:                           # steps of this job
+
+      - name: Check the website loads   # label for this step
+        # fails unless the home page answers with 200, and retries 6 times (5 seconds apart) while containers start
+        run: curl -fsS --retry 6 --retry-delay 5 --retry-all-errors -o /dev/null "http://$HOST/"
+
+      - name: Check the API answers through Nginx   # label for this step
+        run: |                       # multi-line shell script
+          # read only the HTTP status code of the API root
+          code=$(curl -s -o /dev/null -w "%{http_code}" --retry 6 --retry-delay 5 --retry-connrefused "http://$HOST/api/")
+          # show the code in the log (404 from Express is a good result here)
+          echo "API status code: $code"
+          # fail on 000 (no connection) or any 5xx error such as 502 Bad Gateway
+          case "$code" in 000|5*) exit 1 ;; esac
+
+      - name: Check the socket server answers through Nginx   # label for this step
+        run: |                       # multi-line shell script
+          # ask Socket.IO for a polling handshake, retrying while it starts
+          body=$(curl -fsS --retry 6 --retry-delay 5 --retry-all-errors "http://$HOST/socket.io/?EIO=4&transport=polling")
+          # show the answer in the log
+          echo "$body"
+          # a healthy socket server always answers with a session id (sid)
+          echo "$body" | grep -q sid
